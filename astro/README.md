@@ -30,7 +30,8 @@ PORT=8080 HOST=127.0.0.1 .venv/bin/python app.py
 ### AP investment reports page
 
 `/ap-reports` lists the weekly Andhra Pradesh investment reports written by the
-`ap-investment-agent` job (branch `samples`, folder `ap-investment-agent/`) and shows each
+`ap-research` service (folder `ap-research/`; earlier reports came from the older
+`ap-investment-agent` job) and shows each
 one as a formatted page; `/ap-reports/YYYY-MM-DD` opens a specific week. Reports are read
 from `/opt/ap-investment-agent/reports` (override with `AP_REPORT_DIR`). Report HTML is
 sanitised with nh3, allowing only basic formatting and http(s) links.

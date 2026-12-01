@@ -1,0 +1,122 @@
+{
+  "week_ending": "2026-11-29",
+  "top_changes": [
+    { "text": "TEST DATA: Example Solar plant received land allotment.", "sources": ["https://example.org/news/1"] },
+    { "text": "TEST DATA: Example Data Centre MOU signed.", "sources": ["https://example.org/news/2"] }
+  ],
+  "projects": [
+    {
+      "key": "example-solar-cells-naidupeta", "name": "Example 4 GW solar cell plant",
+      "sector": "Renewable energy", "industry": "Solar manufacturing",
+      "cluster": "test-south-energy", "district": "Tirupati",
+      "investment_inr_cr": 5000, "investment_basis": "reported", "jobs": 3000,
+      "stage": 4, "status": "active",
+      "mou": { "signed_date": "2025-11-15", "signed_with": "Test board", "value_inr_cr": 5000 },
+      "ladder": [
+        { "stage": 1, "date": "2025-10-02", "source": "https://example.org/p1/a", "note": "" },
+        { "stage": 2, "date": "2025-11-15", "source": "https://example.org/p1/b", "note": "" },
+        { "stage": 3, "date": "2026-02-10", "source": "https://example.org/p1/c", "note": "" },
+        { "stage": 4, "date": "2026-11-20", "source": "https://example.org/p1/d", "note": "" }
+      ],
+      "companies": [ { "key": "example-solar", "role": "developer" } ],
+      "notes": "Test fixture.", "sources": ["https://example.org/p1"]
+    },
+    {
+      "key": "example-data-centre-vizag", "name": "Example 1 GW data centre campus",
+      "sector": "IT & data centres", "industry": "Data centres",
+      "cluster": "test-north-coast-tech", "district": "Visakhapatnam",
+      "investment_inr_cr": 20000, "investment_basis": "reported", "jobs": null,
+      "stage": 2, "status": "active",
+      "mou": { "signed_date": "2026-11-25", "signed_with": "Test board", "value_inr_cr": 20000 },
+      "ladder": [ { "stage": 2, "date": "2026-11-25", "source": "https://example.org/p2", "note": "" } ],
+      "companies": [ { "key": "example-cloud", "role": "investor" } ],
+      "notes": "", "sources": ["https://example.org/p2"]
+    },
+    {
+      "key": "example-chemicals-old-mou", "name": "Example specialty chemicals unit",
+      "sector": "Chemicals", "industry": "Specialty chemicals",
+      "cluster": "test-north-coast-tech", "district": "Anakapalli",
+      "investment_inr_cr": 1200, "investment_basis": "estimate", "jobs": 800,
+      "stage": 2, "status": "active",
+      "mou": { "signed_date": "2025-01-10", "signed_with": "Test board", "value_inr_cr": null },
+      "ladder": [ { "stage": 2, "date": "2025-01-10", "source": "https://example.org/p3", "note": "" } ],
+      "companies": [ { "key": "example-chem", "role": "developer" } ],
+      "notes": "No visible progress since MOU.", "sources": ["https://example.org/p3"]
+    },
+    {
+      "key": "example-port-logistics-park", "name": "Example port logistics park",
+      "sector": "Logistics", "industry": "Warehousing",
+      "cluster": "test-north-coast-tech", "district": "Visakhapatnam",
+      "investment_inr_cr": null, "investment_basis": null, "jobs": null,
+      "stage": 6, "status": "active", "mou": null,
+      "ladder": [ { "stage": 6, "date": "2026-08-01", "source": "https://example.org/p4", "note": "" } ],
+      "companies": [ { "key": "example-chem", "role": "tenant" } ],
+      "notes": "", "sources": ["https://example.org/p4"]
+    }
+  ],
+  "companies": [
+    { "key": "example-solar", "name": "Example Solar Ltd", "parent_group": "Example Group", "listed": true,
+      "exchange": "NSE", "ticker": "EXSOLAR", "sector": "Renewable energy", "materiality": "high",
+      "materiality_note": "Test", "financial_health": "Test", "listed_beneficiaries": [],
+      "sources": ["https://example.org/c1"] },
+    { "key": "example-cloud", "name": "Example Cloud Pvt Ltd", "parent_group": null, "listed": false,
+      "exchange": null, "ticker": null, "sector": "IT & data centres", "materiality": "unknown",
+      "materiality_note": "", "financial_health": "",
+      "listed_beneficiaries": [ { "name": "Example Cables Ltd", "ticker": "EXCABLE", "relation": "supplier" } ],
+      "sources": ["https://example.org/c2"] },
+    { "key": "example-chem", "name": "Example Chem Ltd", "parent_group": null, "listed": true,
+      "exchange": "NSE,BSE", "ticker": "EXCHEM", "sector": "Chemicals", "materiality": "medium",
+      "materiality_note": "", "financial_health": "", "listed_beneficiaries": [],
+      "sources": ["https://example.org/c3"] }
+  ],
+  "clusters": [
+    { "key": "test-south-energy", "name": "Test southern energy cluster", "districts": ["Tirupati", "Nellore"],
+      "sectors": ["Renewable energy"],
+      "scores": {
+        "global_demand": { "score": 8, "reason": "t" }, "competition": { "score": 5, "reason": "t" },
+        "committed_money": { "score": 6, "reason": "t" }, "execution": { "score": 5, "reason": "t" },
+        "infrastructure": { "score": 6, "reason": "t" }, "policy_continuity": { "score": 7, "reason": "t" } },
+      "policy_continuity_risk_pct": 30, "verdict": "Promising", "verdict_reason": "t",
+      "sources": ["https://example.org/k1"] },
+    { "key": "test-north-coast-tech", "name": "Test north coast tech cluster", "districts": ["Visakhapatnam", "Anakapalli"],
+      "sectors": ["IT & data centres", "Chemicals", "Logistics"],
+      "scores": {
+        "global_demand": { "score": 9, "reason": "t" }, "competition": { "score": 4, "reason": "t" },
+        "committed_money": { "score": 5, "reason": "t" }, "execution": { "score": 3, "reason": "t" },
+        "infrastructure": { "score": 7, "reason": "t" }, "policy_continuity": { "score": 5, "reason": "t" } },
+      "policy_continuity_risk_pct": 50, "verdict": "Speculative", "verdict_reason": "t",
+      "sources": ["https://example.org/k2"] }
+  ],
+  "infrastructure": [
+    { "key": "test-expressway", "name": "Test expressway", "type": "highway", "clusters": ["test-south-energy"],
+      "district": "Chittoor", "status": "under construction", "progress_pct": 70, "expected_completion": "2027-03",
+      "notes": "", "sources": ["https://example.org/i1"] },
+    { "key": "test-airport", "name": "Test airport", "type": "airport", "clusters": ["test-north-coast-tech"],
+      "district": "Vizianagaram", "status": "under construction", "progress_pct": null, "expected_completion": "2026-06",
+      "notes": "", "sources": ["https://example.org/i2"] }
+  ],
+  "land": [
+    { "key": "test-naidupeta-fringe", "area": "Naidupeta fringe (test)", "district": "Tirupati",
+      "cluster": "test-south-energy", "property_type": "plot", "unit": "sq_yd",
+      "registration_value_inr": 4500, "market_price_low_inr": 9000, "market_price_high_inr": 12000,
+      "price_basis": "listing", "overpriced": "unclear", "legal_risks": ["test risk"],
+      "risk_pct": 45, "confidence": "medium", "notes": "", "sources": ["https://example.org/l1"] },
+    { "key": "test-bhogapuram-agri", "area": "Bhogapuram agricultural (test)", "district": "Vizianagaram",
+      "cluster": "test-north-coast-tech", "property_type": "agricultural", "unit": "acre",
+      "registration_value_inr": 2500000, "market_price_low_inr": null, "market_price_high_inr": null,
+      "price_basis": null, "overpriced": "unclear", "legal_risks": [],
+      "risk_pct": 60, "confidence": "low", "notes": "", "sources": ["https://example.org/l2"] }
+  ],
+  "ideas": [
+    { "kind": "stock", "bucket": "steady", "name": "Example Solar Ltd", "ticker": "EXSOLAR", "area": null,
+      "thesis": "Test thesis.", "risk_pct": 35, "confidence": "medium",
+      "linked_projects": ["example-solar-cells-naidupeta"], "sources": ["https://example.org/c1"] },
+    { "kind": "stock", "bucket": "higher_risk", "name": "Example Chem Ltd", "ticker": "EXCHEM", "area": null,
+      "thesis": "Test thesis.", "risk_pct": 70, "confidence": "low",
+      "linked_projects": ["example-chemicals-old-mou"], "sources": ["https://example.org/c3"] },
+    { "kind": "land", "bucket": "higher_risk", "name": "Naidupeta fringe plots", "ticker": null,
+      "area": "test-naidupeta-fringe", "thesis": "Test thesis.", "risk_pct": 55, "confidence": "low",
+      "linked_projects": [], "sources": ["https://example.org/l1"] }
+  ],
+  "data_gaps": ["Test gap"]
+}
