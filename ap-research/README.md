@@ -28,7 +28,7 @@ This is research, not investment advice.
 ## Install on EC2 (Ubuntu)
 
 ```bash
-git clone -b claude/funny-wozniak-ca042k https://github.com/techstuf2020/samples.git ~/ap-src
+git clone -b samples https://github.com/techstuf2020/samples.git ~/ap-src
 bash ~/ap-src/ap-research/deploy/install.sh
 ```
 
