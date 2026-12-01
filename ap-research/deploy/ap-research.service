@@ -1,0 +1,23 @@
+[Unit]
+Description=AP investment research agent (weekly research, Telegram summary, dashboard)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# The user that installed and signed in to Claude Code (EC2 Ubuntu default user).
+User=ubuntu
+EnvironmentFile=/etc/ap-research.env
+Environment=AP_HOME=/opt/ap-research
+Environment=REPORT_DIR=/opt/ap-investment-agent/reports
+Environment=CLAUDE_BIN=/home/ubuntu/.local/bin/claude
+ExecStart=/opt/ap-research/ap-research serve
+Restart=always
+RestartSec=30
+# Light hardening; Claude Code still needs to write to the user's ~/.claude.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
