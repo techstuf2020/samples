@@ -20,7 +20,7 @@ header h1{margin:0;font-size:20px;letter-spacing:.2px}
 header span{color:var(--muted);font-size:13px}
 .topnav{margin-left:auto;display:flex;gap:16px;font-size:14px}
 .topnav a{color:var(--muted);text-decoration:none}
-.topnav a.on,.topnav a:hover{color:var(--accent)}
+.topnav a:hover{color:var(--accent)}
 main{display:grid;grid-template-columns:340px minmax(0,1fr);gap:20px;padding:20px 24px;max-width:1400px;margin:0 auto}
 @media (max-width:900px){main{grid-template-columns:minmax(0,1fr);padding:16px}}
 main>*,.top>*{min-width:0}
@@ -98,7 +98,7 @@ details.cur{border-color:var(--accent)}
 <header>
   <h1>Jyotish Chart</h1>
   <span>Sidereal · Lahiri ayanamsa · Whole-sign houses · Vimshottari dasha · Swiss Ephemeris</span>
-  <nav class="topnav"><a class="on" href="{{ url_for('index') }}">Jyotish chart</a><a href="{{ url_for('ap_reports') }}">AP reports</a></nav>
+  <nav class="topnav"><a href="/">Home</a><a href="/ap/">AP research</a></nav>
 </header>
 <main>
   <aside class="panel">
@@ -161,7 +161,7 @@ style = store.get("chartStyle", "south");
 
 // ---------- form setup ----------
 $("citylist").innerHTML = CITIES.map(c => `<option value="${c[0]}">`).join("");
-fetch("/api/zones").then(r => r.json()).then(zs => {
+fetch({{ url_for('zones')|tojson }}).then(r => r.json()).then(zs => {
   $("zone").innerHTML = zs.map(z => `<option${z==="Asia/Kolkata"?" selected":""}>${z}</option>`).join("");
 });
 $("place").addEventListener("change", () => {
@@ -211,7 +211,7 @@ $("f").addEventListener("submit", async e => {
   const d = formData();
   if (!d.date || !d.time || d.lat === "" || d.lon === ""){ $("err").textContent = "Date, time, latitude and longitude are required."; return; }
   try{
-    const r = await fetch("/api/chart", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(d)});
+    const r = await fetch({{ url_for('chart')|tojson }}, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(d)});
     const js = await r.json();
     if (!r.ok) throw new Error(js.error || "Request failed");
     last = {req:d, res:js}; render();
