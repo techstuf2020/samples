@@ -2,19 +2,19 @@
 name = "ap-research"
 version = "0.1.0"
 edition = "2024"
-description = "Weekly Andhra Pradesh investment research agent: scheduler, SQLite history, Telegram summary and dashboard server"
+description = "Always-on Andhra Pradesh investment research service: weekly Claude Code research, SQLite history, dashboard, email"
 
 [dependencies]
 anyhow = "1"
-base64 = "0.22"
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = { version = "0.10", default-features = false }
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "rustls-tls", "tokio1", "tokio1-rustls-tls"] }
+reqwest = { version = "0.12", default-features = false }
 rusqlite = { version = "0.32", features = ["bundled"] }
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tiny_http = "0.12"
-ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process", "io-util", "net", "signal", "fs"] }
 
 [profile.release]
 strip = true
-lto = true
 opt-level = "s"

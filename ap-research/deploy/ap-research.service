@@ -1,23 +1,27 @@
 [Unit]
-Description=AP investment research agent (weekly research, Telegram summary, dashboard)
+Description=AP investment research service (dashboard + weekly Claude Code research)
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=simple
-# The user that installed and signed in to Claude Code (EC2 Ubuntu default user).
 User=ubuntu
-EnvironmentFile=/etc/ap-research.env
+WorkingDirectory=/opt/ap-research
+# Claude sign-in token and Gmail settings (same file the earlier agent used). Never commit it.
+EnvironmentFile=/etc/ap-investment-agent.env
 Environment=AP_HOME=/opt/ap-research
-Environment=REPORT_DIR=/opt/ap-investment-agent/reports
 Environment=CLAUDE_BIN=/home/ubuntu/.local/bin/claude
+Environment=HOME=/home/ubuntu
+Environment=BIND=0.0.0.0:5000
+# Weekly slot, IST (0 = Sunday)
+Environment=RUN_WEEKDAY=0
+Environment=RUN_TIME_IST=06:30
 ExecStart=/opt/ap-research/ap-research serve
 Restart=always
-RestartSec=30
-# Light hardening; Claude Code still needs to write to the user's ~/.claude.
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=full
+RestartSec=10
+# Low priority: research runs must not starve the rest of the machine.
+Nice=10
+MemoryHigh=600M
 
 [Install]
 WantedBy=multi-user.target

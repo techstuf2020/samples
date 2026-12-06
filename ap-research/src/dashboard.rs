@@ -1,56 +1,103 @@
-//! Builds the self-contained weekly dashboard from the database.
+//! Builds the self-contained dashboard HTML from the database: the template in
+//! assets/dashboard.html with all data embedded as JSON.
 
-use std::path::Path;
-
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::NaiveDate;
-use rusqlite::Connection;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use crate::{db, model::STAGES, telegram::DISCLAIMER};
+use crate::{config::Config, db::Db, time};
 
-const TEMPLATE: &str = include_str!("dashboard.html");
+const TEMPLATE: &str = include_str!("../assets/dashboard.html");
+const STALL_DAYS: i64 = 180;
 
-pub fn render(conn: &Connection, date: NaiveDate) -> Result<String> {
-    let (_, research) = db::previous(conn, date.succ_opt())?
-        .filter(|(d, _)| *d == date)
-        .with_context(|| format!("no snapshot stored for {date}"))?;
-    let mut weeks: Vec<String> = conn
-        .prepare("SELECT snapshot_date FROM snapshots ORDER BY snapshot_date DESC")?
-        .query_map([], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    weeks.dedup();
-    let data = json!({
-        "snapshot_date": date.to_string(),
-        "generated_at": crate::ist_now().format("%Y-%m-%d %H:%M IST").to_string(),
-        "stages": STAGES,
-        "research": research,
-        "flags": db::flags_for(conn, date)?,
-        "history": db::history(conn)?,
-        "weeks": weeks,
-        "week_base": "/week/",
-        "disclaimer": DISCLAIMER,
-    });
-    // Escaping '<' keeps "</script>" in any researched text from closing the data block.
-    let data = serde_json::to_string(&data)?.replace('<', "\\u003c");
-    Ok(TEMPLATE.replace("/*__DATA__*/", &data))
-}
-
-/// Writes dashboards/<date>.html and dashboards/latest.html (atomically).
-pub fn write(conn: &Connection, dir: &Path, date: NaiveDate) -> Result<std::path::PathBuf> {
-    std::fs::create_dir_all(dir)?;
-    let html = render(conn, date)?;
-    let path = dir.join(format!("{date}.html"));
-    atomic_write(&path, html.as_bytes())?;
-    if db::latest_date(conn)? == Some(date) {
-        atomic_write(&dir.join("latest.html"), html.as_bytes())?;
+/// STALLED: flagged by research, or stuck at MOU stage or earlier for 6+ months.
+pub fn is_stalled(p: &Value, today: NaiveDate) -> bool {
+    if p["status"].as_str() == Some("stalled") {
+        return true;
     }
-    Ok(path)
+    let early = p["stage"].as_i64().is_some_and(|s| s <= 3);
+    let old = p["stage_date"]
+        .as_str()
+        .and_then(|d| NaiveDate::parse_from_str(d.get(..10).unwrap_or(d), "%Y-%m-%d").ok())
+        .is_some_and(|d| (today - d).num_days() >= STALL_DAYS);
+    early && old && p["status"].as_str() == Some("active")
 }
 
-pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, path)?;
+pub fn data(db: &Db) -> Result<Value> {
+    let today = time::now_ist().date_naive();
+    let mut projects = db.latest_projects()?;
+    for p in &mut projects {
+        p["stalled"] = json!(is_stalled(p, today));
+    }
+    // Stage funnel and stalled count as known at each snapshot.
+    let history: Vec<Value> = db
+        .stage_history()?
+        .into_iter()
+        .map(|h| {
+            let snap = h["snapshot"].as_str().unwrap_or("").to_string();
+            let day = NaiveDate::parse_from_str(&snap, "%Y-%m-%d").unwrap_or(today);
+            let list = h["projects"].as_array().cloned().unwrap_or_default();
+            let mut stages = [0u32; 8];
+            for p in &list {
+                if let Some(s) = p["stage"].as_i64().filter(|s| (1..=8).contains(s)) {
+                    stages[s as usize - 1] += 1;
+                }
+            }
+            json!({ "snapshot": snap, "stages": stages, "stalled": list.iter().filter(|p| is_stalled(p, day)).count() })
+        })
+        .collect();
+    Ok(json!({
+        "generated": time::now_ist().format("%Y-%m-%d %H:%M IST").to_string(),
+        "runs": db.all_runs()?,
+        "clusters": db.latest_clusters()?,
+        "scores": db.latest_scores()?,
+        "score_history": db.score_history()?,
+        "projects": projects,
+        "companies": db.latest_companies()?,
+        "infrastructure": db.latest_infra()?,
+        "land": db.land_history()?,
+        "ideas": db.latest_ideas()?,
+        "changes": db.recent_changes(20)?,
+        "history": history,
+    }))
+}
+
+/// JSON that is safe inside a <script> element.
+fn embed(v: &Value) -> String {
+    v.to_string().replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026")
+}
+
+pub fn render(db: &Db) -> Result<String> {
+    Ok(TEMPLATE.replace("__AP_DATA__", &embed(&data(db)?)))
+}
+
+pub fn build(cfg: &Config, db: &Db) -> Result<()> {
+    std::fs::create_dir_all(&cfg.www_dir)?;
+    let tmp = cfg.www_dir.join("index.html.tmp");
+    std::fs::write(&tmp, render(db)?)?;
+    std::fs::rename(tmp, cfg.www_dir.join("index.html"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stalled_rules() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 6).unwrap();
+        let p = |stage: i64, date: &str, status: &str| json!({"stage": stage, "stage_date": date, "status": status});
+        assert!(is_stalled(&p(2, "2026-03-01", "active"), today));
+        assert!(!is_stalled(&p(2, "2026-10-01", "active"), today));
+        assert!(!is_stalled(&p(6, "2025-01-01", "active"), today));
+        assert!(is_stalled(&p(6, "2026-11-01", "stalled"), today));
+        assert!(!is_stalled(&p(2, "2025-01-01", "cancelled"), today));
+    }
+
+    #[test]
+    fn embedded_json_cannot_close_the_script() {
+        let s = embed(&json!({"x": "</script><script>alert(1)</script>"}));
+        assert!(!s.contains("</script>"));
+        assert_eq!(serde_json::from_str::<Value>(&s).unwrap()["x"], "</script><script>alert(1)</script>");
+    }
 }

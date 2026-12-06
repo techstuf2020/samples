@@ -1,111 +1,85 @@
-# AP investment research agent
+# ap-research
 
-An always-on Rust service for an EC2 instance. Every **Sunday at 07:00 IST** it:
+An always-on Rust service that researches where Andhra Pradesh's government and private
+industry are really investing, and what that means for a long-term investor: listed stocks,
+ETFs, InvITs/REITs, land and commercial property, metals, commodities and infrastructure.
 
-1. runs Claude Code headless (`claude -p`) with the
-   [`ap-investment-research` skill](.claude/skills/ap-investment-research/SKILL.md). Claude
-   researches the whole state and updates `research.json` (format:
-   [format.md](.claude/skills/ap-investment-research/format.md)) and a narrative `report.md`;
-2. **checks** the file: required fields, ranges, references between items, a source URL for
-   every item. If anything fails, Claude gets the errors back and fixes them (up to two rounds);
-3. **computes flags** itself: STALLED (stages 2-7 with no ladder step for 6 months), and,
-   against last week, NEW, PROGRESSED, SLIPPED, CANCELLED, RELOCATED, MISSING;
-4. **stores** the week in SQLite as a dated snapshot. History is append-only: triggers reject
-   any UPDATE or DELETE on research tables;
-5. rebuilds the **dashboard**: one self-contained HTML file with filters, charts and tables, where
-   every row links to its sources. It also writes a Markdown copy of the report for the existing
-   Flask `/ap-reports` page;
-6. sends the **Telegram summary**: top 5 changes, MOUs that progressed, STALLED MOUs, stock ideas
-   split steady (~80%) / higher risk (~20%) with risk % and confidence, land areas to watch, the
-   dashboard link and the disclaimer.
+Research only, not investment advice.
 
-The same process serves the dashboards over HTTP with a password. Failed runs are retried
-(after 20 and 60 minutes). A run missed while the machine was off is caught up within 36
-hours. After the last failed attempt you get a Telegram alert.
+## What it does
 
-This is research, not investment advice.
+Every Sunday at 06:30 IST it runs Claude Code headless (`claude -p`) with the
+[`ap-investment-research` skill](.claude/skills/ap-investment-research/SKILL.md), in stages:
 
-## Install on EC2 (Ubuntu)
+| Stage | What Claude researches | Saved as |
+|---|---|---|
+| `discover` | Statewide scan: new and updated projects, MOUs, approvals, policies, budgets; verification ladder updates; the list of development clusters; the 5 top changes | projects, ladder steps, clusters, changes |
+| `clusters` | Deep dive into the 2 clusters most due (never-scored first): six-factor score and verdict, policy continuity risk, infrastructure, land and commercial prices, projects | cluster scores, infrastructure, land prices, projects |
+| `ideas` | Company mapping (listing, ticker, materiality, financial health, listed beneficiaries of unlisted investors) and the 80/20 idea set across asset classes with risk % and confidence | companies, ideas |
 
-```bash
-git clone -b samples https://github.com/techstuf2020/samples.git ~/ap-src
-bash ~/ap-src/ap-research/deploy/install.sh
-```
+That is about 4 Claude calls a week, sized for a Claude Pro plan. Each call must return JSON
+matching a schema (`--json-schema`); the service checks it (ids, http(s) links only) and appends
+it to SQLite. Nothing is overwritten: every row carries its run and snapshot date, and the
+current state of anything is its latest row, so trends can be charted.
 
-The installer builds the program, reuses the Claude sign-in token of the old
-`ap-investment-agent` (or runs `claude setup-token`), and asks for the Telegram bot token. It
-finds your chat id after you message the bot. It generates the dashboard password, installs
-the systemd service and **disables the old ap-investment-agent timer**. Old reports stay where
-they are, and new ones go to the same folder, so `/ap-reports` keeps working.
+After each run it rebuilds the dashboard (one self-contained HTML file) and emails a short
+summary: top changes, projects that moved up the ladder, STALLED MOUs, steady (80%) and
+higher-risk (20%) ideas with risk and confidence, land areas to watch, and the dashboard link.
 
-Then:
+If a stage fails it retries the missing stages after 30 minutes, 2 hours and 6 hours (long
+enough for Pro usage limits to reset). A slot missed while the machine was off runs after boot.
 
-1. **Open the port.** EC2 console › Security groups › add an inbound rule for TCP 8090, from
-   "My IP" if possible. The dashboard uses HTTP basic auth over plain HTTP. That keeps casual
-   visitors out but is not encrypted, so restrict the source IP, or put it behind HTTPS later.
-2. **Test Telegram:** `~/ap-src/ap-research/deploy/apr telegram-test`
-3. **Full trial run** (30-90 minutes; uses your Claude plan's usage):
-   `~/ap-src/ap-research/deploy/apr run-now`. Add `--no-telegram` to save the message to
-   `/opt/ap-research/logs/` instead of sending it.
-4. Open `http://<ec2-ip>:8090/` and log in as `ap` with the password the installer printed.
+## Dashboard
 
-After a successful trial, the service already waits for the next Sunday. Nothing else is needed.
+Served at `http://<server>:5000/`. Filters: sector, industry, cluster, district, ladder stage,
+listed/unlisted, risk level. Charts: investment by sector, MOU progress funnel, cluster scores,
+land price trends, stalled MOUs over time. Tables: ideas, clusters, projects, companies with
+tickers, infrastructure, land, runs. Every row links to its sources.
 
-To update later: `git -C ~/ap-src pull && bash ~/ap-src/ap-research/deploy/install.sh`
-(answer N to keep your settings).
-
-## Day to day
-
-| Command | What it does |
-|---|---|
-| `deploy/apr status` | latest snapshot, next run, last 10 runs |
-| `deploy/apr check` | checks settings, Claude Code, the skill, the database |
-| `deploy/apr run-now [--no-telegram]` | run the weekly job now |
-| `deploy/apr run-now --publish-only` | rebuild today's dashboard and resend Telegram |
-| `deploy/apr dashboard [YYYY-MM-DD]` | rebuild one week's dashboard |
-| `deploy/apr validate FILE` | check a research.json without storing it |
-| `journalctl -u ap-research -f` | live log |
-
-Files on the server (`/opt/ap-research`):
-
-| Path | |
-|---|---|
-| `data/ap-research.db` | SQLite history (back this up) |
-| `data/dashboards/` | `latest.html` and one file per week |
-| `data/runs/<date>/` | the exact research.json and report.md Claude produced |
-| `logs/` | Claude's output for each attempt, Telegram previews |
-| `run/.claude/skills/` | the skill. Edit `SKILL.md` here or in the repo; reinstall copies the repo version |
-
-Settings are in `/etc/ap-research.env`; see
-[deploy/ap-research.env.example](deploy/ap-research.env.example). After editing, run
-`sudo systemctl restart ap-research`.
-
-## How Claude is limited
-
-Claude runs in `/opt/ap-research/run` with web search/fetch, read tools and skills only. It has no
-shell, and writes are allowed only inside that folder (permission mode `acceptEdits`). The
-database is outside it, so only the service writes history, after checking the data. The
-Telegram token and dashboard password are removed from Claude's environment. Web pages are
-treated as data. The dashboard escapes all researched text and blocks every external request
-(Content-Security-Policy).
-
-## Database tables
-
-`snapshots` (raw validated JSON and the report per week), `changes`, `projects`,
-`ladder_steps`, `mous`, `companies`, `company_beneficiaries`, `project_companies`, `clusters`,
-`cluster_scores`, `infrastructure`, `land_prices`, `ideas`, `data_gaps`, `flags`, and `runs`
-(the run log, the only table that is updated). Every research row carries `snapshot_date`.
+## Commands
 
 ```bash
-sqlite3 /opt/ap-research/data/ap-research.db \
-  "SELECT snapshot_date, key, registration_value_inr, market_price_low_inr FROM land_prices ORDER BY key, snapshot_date"
+ap-research serve                 # dashboard + scheduler (what systemd runs)
+ap-research run                   # run every stage now and email the summary
+ap-research run discover --no-email
+ap-research dashboard             # rebuild the dashboard from the database
+ap-research summary               # print the latest run's email summary (HTML)
 ```
 
-## Development
+For a manual run on the server, load the same environment as the service:
 
 ```bash
-cargo test
-# full pipeline without Claude, using the fictional test data:
-AP_HOME=/tmp/apr cargo run -- run-now --no-telegram --from-file testdata/sample_research.json
-DASHBOARD_ADDR=127.0.0.1:8090 DASHBOARD_PASSWORD=change-me-please AP_HOME=/tmp/apr cargo run -- serve
+sudo systemd-run --unit ap-manual --wait --collect -p User=ubuntu -p WorkingDirectory=/opt/ap-research \
+  -p EnvironmentFile=/etc/ap-investment-agent.env -E AP_HOME=/opt/ap-research \
+  -E CLAUDE_BIN=/home/ubuntu/.local/bin/claude -E HOME=/home/ubuntu /opt/ap-research/ap-research run
+journalctl -u ap-manual -f
 ```
+
+## Settings (environment)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AP_HOME` | `.` | Folder with `.claude/skills`, `data/ap.db` and `www/` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | | Claude sign-in token (`claude setup-token`) |
+| `CLAUDE_BIN` | `claude` | Claude Code binary |
+| `BIND` | `0.0.0.0:5000` | Dashboard address |
+| `RUN_WEEKDAY`, `RUN_TIME_IST` | `0`, `06:30` | Weekly slot (0 = Sunday) |
+| `STAGE_TIMEOUT_MIN` | `45` | Time limit per Claude call |
+| `SMTP_USERNAME`, `SMTP_PASSWORD`, `REPORT_TO`, `SMTP_HOST` | | Gmail sender, App Password, recipient; no email if unset |
+| `DASHBOARD_URL` | EC2 public IP | Link used in the email |
+
+## Install
+
+```bash
+./deploy/install.sh
+sudo systemctl enable --now ap-research
+```
+
+Data stays on the server (`/opt/ap-research/data/ap.db`); it is not committed.
+
+## Limits
+
+- Land registration values (IGRS) and property portals often block automated access, so land
+  data has gaps; they are shown as blanks, never estimated.
+- Market data comes from public pages; every figure carries its date and source.
+- Claude Pro usage limits apply; a run that hits them is retried later in the week.

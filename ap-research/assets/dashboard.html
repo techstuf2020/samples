@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AP Investment Research</title>
+<style>
+:root{
+  --bg:#f5f4f0; --panel:#fff; --ink:#1d1c19; --muted:#6a655c; --line:#e3ded3; --cell:#faf9f6;
+  --accent:#9a4a17; --accent-soft:#f5e5d8;
+  --s1:#2f6f4f; --s2:#5a8f3c; --s3:#c08a1e; --s4:#b23b2e; --s5:#4a6fa5; --s6:#7a5ca8;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#14130f; --panel:#1e1c17; --ink:#ebe6da; --muted:#a39d90; --line:#36322a; --cell:#24221c;
+    --accent:#e08a4f; --accent-soft:#3a2a1d;
+    --s1:#5fb98a; --s2:#9ac46a; --s3:#e0b04c; --s4:#e9776a; --s5:#86a8dc; --s6:#b29ae0; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline}
+header h1{margin:0;font-size:19px}
+header .meta{color:var(--muted);font-size:12.5px}
+.disclaimer{margin-left:auto;font-size:12px;color:var(--muted)}
+.wrap{max-width:1400px;margin:0 auto;padding:16px 20px}
+@media (max-width:700px){.wrap{padding:12px 16px}header{padding:14px 16px}}
+.filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:12px}
+.filters label{font-size:11.5px;color:var(--muted);display:block;margin-bottom:2px}
+select{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);font:inherit}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{border:0;background:none;color:var(--muted);padding:8px 12px;font:inherit;cursor:pointer;border-bottom:2px solid transparent}
+.tabs button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.panel h2{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 10px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.kpi b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.kpi span{font-size:12px;color:var(--muted)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;position:sticky;top:0;background:var(--panel)}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.src a{display:inline-block;margin-right:6px}
+a{color:var(--accent)}
+.tag{display:inline-block;padding:0 6px;border-radius:4px;font-size:11.5px;font-weight:600;background:var(--cell);border:1px solid var(--line);white-space:nowrap}
+.tag.Strong,.tag.low,.tag.high-c{color:var(--s1)} .tag.Promising{color:var(--s2)}
+.tag.Speculative,.tag.medium{color:var(--s3)} .tag.Avoid,.tag.high,.tag.stalled{color:var(--s4)}
+.muted{color:var(--muted)}
+.empty{color:var(--muted);padding:20px;text-align:center}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card h3{margin:0 0 4px;font-size:15px}
+.card p{margin:6px 0}
+.small{font-size:12px}
+svg text{fill:var(--ink);font-size:11px}
+svg .axis{stroke:var(--line)}
+svg .lbl{fill:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+details summary{cursor:pointer}
+</style>
+</head>
+<body>
+<header>
+  <h1>AP Investment Research</h1>
+  <span class="meta" id="meta"></span>
+  <span class="disclaimer">Research only, not investment advice. Verify sources before acting.</span>
+</header>
+<div class="wrap">
+  <div class="filters" id="filters"></div>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+</div>
+<script id="data" type="application/json">__AP_DATA__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const STAGES = ["Announced","MOU signed","Approved","Land allotted","Clearances","Construction","Partly operational","Operational"];
+const ASSET = {stock:"stock", etf:"ETF", invit_reit:"InvIT / REIT", real_estate:"real estate", metal:"metal", commodity:"commodity", infrastructure:"infrastructure"};
+const PAL = ["--s1","--s2","--s3","--s4","--s5","--s6"].map(v => getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+
+// ---------- tiny DOM helpers (text only, never HTML from data) ----------
+function el(tag, attrs, ...kids){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs||{})) {
+    if (k === "class") e.className = v; else if (k === "onclick") e.onclick = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k,v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const safeUrl = u => typeof u === "string" && /^https?:\/\//i.test(u) ? u : null;
+function sourcesCell(list){
+  const td = el("td", {class:"src"});
+  (list||[]).forEach((s,i) => { const u = safeUrl(s && s.url); if (u) td.append(el("a", {href:u, target:"_blank", rel:"noopener noreferrer nofollow", title:(s.title||"") + (s.published ? " ("+s.published+")" : "")}, "["+(i+1)+"]")); });
+  if (!td.childNodes.length) td.append(el("span", {class:"muted"}, "none"));
+  return td;
+}
+const fmtCr = n => n == null ? "–" : Number(n).toLocaleString("en-IN", {maximumFractionDigits:0});
+const tag = (t, cls) => el("span", {class:"tag " + (cls||t||"")}, t == null ? "–" : t);
+const riskLevel = p => p == null ? null : p < 34 ? "low" : p < 67 ? "medium" : "high";
+const uniq = a => [...new Set(a.filter(x => x != null && x !== ""))].sort();
+const clusterName = id => (D.clusters.find(c => c.id === id) || {}).name || id || "–";
+
+// ---------- filters ----------
+const F = {sector:"", industry:"", cluster:"", district:"", stage:"", listed:"", risk:""};
+const FILTERS = [
+  ["sector","Sector", uniq(D.projects.map(p=>p.sector).concat(D.companies.map(c=>c.sector)))],
+  ["industry","Industry", uniq(D.projects.map(p=>p.industry))],
+  ["cluster","Cluster", D.clusters.map(c=>[c.id,c.name]).sort((a,b)=>a[1].localeCompare(b[1]))],
+  ["district","District", uniq(D.projects.map(p=>p.district).concat(D.clusters.flatMap(c=>c.districts||[])))],
+  ["stage","Ladder stage", STAGES.map((s,i)=>[String(i+1), (i+1)+". "+s])],
+  ["listed","Listed", [["yes","Listed"],["no","Unlisted"]]],
+  ["risk","Risk level", [["low","Low (<34%)"],["medium","Medium (34–66%)"],["high","High (≥67%)"]]],
+];
+function buildFilters(){
+  const box = document.getElementById("filters");
+  for (const [key,label,opts] of FILTERS) {
+    const sel = el("select", {id:"f-"+key}, el("option", {value:""}, "All"));
+    for (const o of opts) { const [v,t] = Array.isArray(o) ? o : [o,o]; sel.append(el("option", {value:v}, t)); }
+    sel.onchange = () => { F[key] = sel.value; render(); };
+    box.append(el("div", {}, el("label", {for:"f-"+key}, label), sel));
+  }
+}
+const inCluster = ids => !F.cluster || (Array.isArray(ids) ? ids.includes(F.cluster) : ids === F.cluster);
+function fProjects(){
+  return D.projects.filter(p =>
+    (!F.sector || p.sector === F.sector) && (!F.industry || p.industry === F.industry) &&
+    inCluster(p.cluster_id) && (!F.district || p.district === F.district) &&
+    (!F.stage || String(p.stage) === F.stage));
+}
+function fCompanies(){
+  const pids = new Set(fProjects().map(p=>p.id));
+  const narrowed = F.industry || F.cluster || F.district || F.stage;
+  return D.companies.filter(c =>
+    (!F.sector || c.sector === F.sector) &&
+    (!F.listed || (F.listed === "yes") === !!c.listed) &&
+    (!narrowed || (c.project_ids||[]).some(id => pids.has(id))));
+}
+function fClusters(){
+  return D.clusters.filter(c => inCluster(c.id) &&
+    (!F.district || (c.districts||[]).includes(F.district)) &&
+    (!F.sector || (c.sectors||[]).includes(F.sector)) &&
+    (!F.risk || riskLevel(scoreOf(c.id) && scoreOf(c.id).policy_continuity_risk_pct) === F.risk));
+}
+const scoreOf = id => D.scores.find(s => s.cluster_id === id);
+function fIdeas(){ return D.ideas.filter(i => inCluster(i.cluster_ids) && (!F.risk || riskLevel(i.risk_pct) === F.risk)); }
+function fInfra(){ return D.infrastructure.filter(i => inCluster(i.cluster_ids)); }
+function fLand(){ return D.land.filter(l => inCluster(l.cluster_id) && (!F.district || l.district === F.district)); }
+
+// ---------- charts ----------
+function barChart(rows, opts){
+  opts = opts || {};
+  if (!rows.length) return el("div", {class:"empty"}, "No data for these filters.");
+  const W = 520, bh = 20, gap = 6, left = opts.left || 150, H = rows.length*(bh+gap)+10;
+  const max = opts.max || Math.max(...rows.map(r=>r.value), 1);
+  const s = svgEl("svg", {viewBox:`0 0 ${W} ${H}`, width:"100%", role:"img"});
+  rows.forEach((r,i) => {
+    const y = 5 + i*(bh+gap), w = Math.max(1, (W-left-70) * r.value / max);
+    const t = svgEl("text", {x:left-6, y:y+bh*0.7, "text-anchor":"end"}); t.textContent = r.label.length > 24 ? r.label.slice(0,23)+"…" : r.label;
+    const tt = svgEl("title", {}); tt.textContent = r.label; t.append(tt);
+    s.append(t, svgEl("rect", {x:left, y, width:w, height:bh, rx:3, fill:r.color || PAL[0]}));
+    const v = svgEl("text", {x:left+w+5, y:y+bh*0.7, class:"lbl"}); v.textContent = opts.fmt ? opts.fmt(r.value) : r.value; s.append(v);
+  });
+  return s;
+}
+function lineChart(series, opts){
+  opts = opts || {};
+  const pts = series.flatMap(s => s.points);
+  if (!pts.length) return el("div", {class:"empty"}, opts.empty || "No history yet: trends appear after a few weekly runs.");
+  const xs = uniq(pts.map(p=>p.x)), W = 520, H = 220, L = 78, R = 12, T = 10, B = 30;
+  const ymax = Math.max(...pts.map(p=>p.y), 1);
+  const X = x => xs.length < 2 ? (L+W-R)/2 : L + (W-L-R) * xs.indexOf(x) / (xs.length-1);
+  const Y = y => T + (H-T-B) * (1 - y/ymax);
+  const s = svgEl("svg", {viewBox:`0 0 ${W} ${H}`, width:"100%", role:"img"});
+  s.append(svgEl("line", {x1:L, y1:H-B, x2:W-R, y2:H-B, class:"axis"}), svgEl("line", {x1:L, y1:T, x2:L, y2:H-B, class:"axis"}));
+  const fmt = opts.fmt || fmtCr, seen = new Set();
+  [0, ymax/2, ymax].forEach(v => { const label = fmt(v); if (seen.has(label)) return; seen.add(label); const t = svgEl("text", {x:L-5, y:Y(v)+4, "text-anchor":"end", class:"lbl"}); t.textContent = label; s.append(t); });
+  xs.forEach((x,i) => { if (xs.length <= 8 || i % Math.ceil(xs.length/8) === 0) { const t = svgEl("text", {x:X(x), y:H-B+16, "text-anchor":"middle", class:"lbl"}); t.textContent = x.slice(5); s.append(t); } });
+  const legend = el("div", {class:"legend"});
+  series.forEach((ser,i) => {
+    const c = PAL[i % PAL.length], p = ser.points.slice().sort((a,b)=>a.x.localeCompare(b.x));
+    if (p.length > 1) s.append(svgEl("polyline", {points:p.map(q=>X(q.x)+","+Y(q.y)).join(" "), fill:"none", stroke:c, "stroke-width":2}));
+    p.forEach(q => { const dot = svgEl("circle", {cx:X(q.x), cy:Y(q.y), r:3.5, fill:c}); const t = svgEl("title", {}); t.textContent = ser.name+": "+q.y+" ("+q.x+")"; dot.append(t); s.append(dot); });
+    legend.append(el("span", {}, el("i", {style:"background:"+c}), ser.name));
+  });
+  return el("div", {}, s, series.length > 1 || opts.legend ? legend : null);
+}
+
+// ---------- views ----------
+function table(headers, rows){
+  if (!rows.length) return el("div", {class:"empty"}, "Nothing matches these filters.");
+  return el("div", {class:"tablewrap"}, el("table", {}, el("thead", {}, el("tr", {}, headers.map(h => el("th", {}, h)))), el("tbody", {}, rows)));
+}
+function overview(){
+  const ps = fProjects(), total = ps.reduce((a,p)=>a+(p.amount_cr||0),0), stalled = ps.filter(p=>p.stalled).length;
+  const kp = (v,t) => el("div", {class:"kpi"}, el("b", {}, v), el("span", {}, t));
+  const kpis = el("div", {class:"kpis"},
+    kp(ps.length, "projects tracked"), kp("₹"+fmtCr(total)+" cr", "announced/committed (reported)"),
+    kp(ps.filter(p=>p.stage>=6).length, "under construction or operating"), kp(stalled, "STALLED"),
+    kp(fClusters().length, "clusters"), kp(fCompanies().filter(c=>c.listed).length, "listed companies"));
+
+  const bySector = {};
+  ps.forEach(p => { bySector[p.sector||"Other"] = (bySector[p.sector||"Other"]||0) + (p.amount_cr||0); });
+  const sectorRows = Object.entries(bySector).map(([label,value],i)=>({label, value, color:PAL[i%PAL.length]})).sort((a,b)=>b.value-a.value);
+
+  const funnel = STAGES.map((s,i)=>({label:(i+1)+". "+s, value:ps.filter(p=>p.stage===i+1).length, color:PAL[4]}));
+
+  const scoreRows = fClusters().map(c => ({c, s:scoreOf(c.id)})).filter(x=>x.s).sort((a,b)=>b.s.total-a.s.total)
+    .map(x => ({label:x.c.name, value:x.s.total, color:{Strong:PAL[0],Promising:PAL[1],Speculative:PAL[2],Avoid:PAL[3]}[x.s.verdict]||PAL[4]}));
+
+  const areas = uniq(fLand().map(l=>l.id));
+  const areaSel = el("select", {}, areas.map(a => { const l = D.land.find(x=>x.id===a); return el("option", {value:a}, l.area+" ("+l.land_type+")"); }));
+  const landBox = el("div");
+  const drawLand = () => {
+    const rows = D.land.filter(l=>l.id===areaSel.value);
+    const unit = rows.length ? rows[rows.length-1].unit : "";
+    landBox.replaceChildren(lineChart([
+      {name:"Market price ("+unit+")", points:rows.filter(r=>r.market_price!=null).map(r=>({x:r.snapshot, y:r.market_price}))},
+      {name:"Govt value ("+unit+")", points:rows.filter(r=>r.govt_value!=null).map(r=>({x:r.snapshot, y:r.govt_value}))}],
+      {legend:true, empty:"No prices recorded for this area yet."}));
+  };
+  areaSel.onchange = drawLand;
+  if (areas.length) drawLand(); else landBox.append(el("div", {class:"empty"}, "No land prices recorded yet."));
+
+  const stalledHist = [{name:"Stalled", points:D.history.map(h=>({x:h.snapshot, y:h.stalled}))}];
+
+  const changes = el("ol", {}, D.changes.slice(0,8).map(c => el("li", {}, el("b", {}, c.headline), " ", el("span", {class:"muted small"}, "("+c.snapshot+")"), el("div", {class:"small"}, c.detail))));
+  return el("div", {}, kpis, el("div", {class:"grid"},
+    el("div", {class:"panel"}, el("h2", {}, "Top changes (latest runs)"), D.changes.length ? changes : el("div", {class:"empty"}, "No runs yet.")),
+    el("div", {class:"panel"}, el("h2", {}, "Investment by sector (₹ crore, reported)"), barChart(sectorRows, {fmt:fmtCr})),
+    el("div", {class:"panel"}, el("h2", {}, "MOU progress funnel (projects per ladder stage)"), barChart(funnel, {left:160})),
+    el("div", {class:"panel"}, el("h2", {}, "Cluster scores (out of 60)"), barChart(scoreRows, {max:60})),
+    el("div", {class:"panel"}, el("h2", {}, "Land price trend"), areas.length ? areaSel : null, landBox),
+    el("div", {class:"panel"}, el("h2", {}, "Stalled MOUs and projects over time"), lineChart(stalledHist, {fmt:v=>Math.round(v)}))));
+}
+function ideasView(){
+  const list = fIdeas();
+  const col = (bucket, title) => {
+    const items = list.filter(i=>i.bucket===bucket);
+    return el("div", {class:"panel"}, el("h2", {}, title+" ("+items.length+")"),
+      items.length ? el("div", {class:"cards"}, items.map(i => el("div", {class:"card"},
+        el("h3", {}, i.name), el("div", {class:"small muted"}, i.instrument+" · "+(ASSET[i.asset_class]||i.asset_class)),
+        el("div", {}, tag("risk "+i.risk_pct+"%", riskLevel(i.risk_pct)), " ", tag("confidence "+i.confidence, i.confidence==="high"?"high-c":i.confidence)),
+        el("p", {}, i.thesis), el("p", {class:"small"}, el("b", {}, "Catalysts: "), i.catalysts), el("p", {class:"small"}, el("b", {}, "Risks: "), i.risks),
+        el("div", {class:"small"}, "Clusters: ", (i.cluster_ids||[]).map(clusterName).join(", ") || "–"),
+        el("table", {}, el("tr", {}, sourcesCell(i.sources)))))) : el("div", {class:"empty"}, "None for these filters."));
+  };
+  const steady = list.filter(i=>i.bucket==="steady").length;
+  return el("div", {},
+    el("p", {class:"muted"}, "Split this week: "+steady+" steady / "+(list.length-steady)+" higher-risk (target about 80/20). Ideas are research, not advice."),
+    el("div", {class:"grid"}, col("steady","Steady (about 80%)"), col("higher_risk","Higher risk (about 20%)")));
+}
+function clustersView(){
+  return el("div", {class:"cards"}, fClusters().map(c => {
+    const s = scoreOf(c.id);
+    const factors = s ? ["global_demand","competition","committed_money","execution","infrastructure","policy_continuity"].map(k => el("tr", {}, el("td", {}, k.replace("_"," ")), el("td", {class:"num"}, s[k].score), el("td", {class:"small"}, s[k].reason))) : [];
+    return el("div", {class:"card"}, el("h3", {}, c.name),
+      el("div", {class:"small muted"}, (c.districts||[]).join(", ")+" · "+(c.sectors||[]).join(", ")),
+      s ? el("div", {}, tag(s.verdict, s.verdict), " ", el("b", {}, s.total+"/60"), " ", tag("policy risk "+s.policy_continuity_risk_pct+"%", riskLevel(s.policy_continuity_risk_pct)), el("span", {class:"small muted"}, " scored "+s.snapshot))
+        : el("div", {class:"small muted"}, "Not deep-dived yet."),
+      el("p", {}, c.description), s ? el("p", {class:"small"}, s.summary) : null,
+      s ? el("details", {}, el("summary", {}, "Score breakdown"), el("table", {}, factors)) : null,
+      el("table", {}, el("tr", {}, sourcesCell(c.sources))));
+  }).concat(fClusters().length ? [] : [el("div", {class:"empty"}, "No clusters for these filters.")]));
+}
+function projectsView(){
+  const rows = fProjects().slice().sort((a,b)=>(b.amount_cr||0)-(a.amount_cr||0)).map(p => el("tr", {},
+    el("td", {}, el("b", {}, p.name), el("div", {class:"small muted"}, p.note||"")), el("td", {}, p.investor), el("td", {}, clusterName(p.cluster_id)),
+    el("td", {}, p.district||"–"), el("td", {}, p.sector, el("div", {class:"small muted"}, p.industry)), el("td", {class:"num"}, fmtCr(p.amount_cr)),
+    el("td", {}, (p.stage||"–")+". "+(STAGES[(p.stage||1)-1]||""), el("div", {class:"small muted"}, p.stage_date||"date unknown")),
+    el("td", {}, p.stalled ? tag("STALLED","stalled") : (p.status !== "active" ? tag(p.status,"high") : tag("active","low"))),
+    el("td", {}, tag(p.confidence, p.confidence==="high"?"high-c":p.confidence)), sourcesCell(p.sources)));
+  return el("div", {class:"panel"}, table(["Project","Investor","Cluster","District","Sector","₹ crore","Ladder stage","Status","Confidence","Sources"], rows));
+}
+function companiesView(){
+  const rows = fCompanies().map(c => el("tr", {},
+    el("td", {}, el("b", {}, c.name), el("div", {class:"small muted"}, c.parent_group||"")),
+    el("td", {}, c.listed ? el("b", {}, (c.ticker||"?")) : el("span", {class:"muted"}, "unlisted"), el("div", {class:"small muted"}, c.exchange||"")),
+    el("td", {}, c.sector), el("td", {class:"num"}, fmtCr(c.ap_commitment_cr)), el("td", {class:"small"}, c.company_size),
+    el("td", {}, tag(c.materiality, c.materiality==="high"?"Strong":c.materiality==="medium"?"medium":"")), el("td", {class:"small"}, c.financial_health),
+    el("td", {class:"small"}, (c.listed_beneficiaries||[]).map(b => b.name+(b.ticker?" ("+b.ticker+")":"")+": "+b.link).join("; ") || "–"),
+    el("td", {class:"small"}, (c.project_ids||[]).map(id => (D.projects.find(p=>p.id===id)||{}).name || id).join(", ")),
+    sourcesCell(c.sources)));
+  return el("div", {class:"panel"}, table(["Company","Ticker","Sector","AP ₹ crore","Company size","Material?","Financial health","Listed beneficiaries","AP projects","Sources"], rows));
+}
+function infraView(){
+  const rows = fInfra().map(i => el("tr", {}, el("td", {}, el("b", {}, i.name)), el("td", {}, i.type), el("td", {class:"small"}, i.status),
+    el("td", {}, i.expected_completion||"–"), el("td", {class:"small"}, i.funding||"–"), el("td", {class:"small"}, (i.cluster_ids||[]).map(clusterName).join(", ")),
+    el("td", {}, tag(i.confidence, i.confidence==="high"?"high-c":i.confidence)), sourcesCell(i.sources)));
+  return el("div", {class:"panel"}, table(["Infrastructure","Type","Status","Expected completion","Funding","Clusters","Confidence","Sources"], rows));
+}
+function landView(){
+  const latest = {};
+  fLand().forEach(l => { latest[l.id+"|"+l.land_type] = l; });
+  const rows = Object.values(latest).map(l => {
+    const gap = l.govt_value && l.market_price ? Math.round((l.market_price/l.govt_value - 1)*100)+"%" : "–";
+    return el("tr", {}, el("td", {}, el("b", {}, l.area), el("div", {class:"small muted"}, l.district)), el("td", {}, l.land_type), el("td", {}, clusterName(l.cluster_id)),
+      el("td", {class:"num"}, fmtCr(l.govt_value)), el("td", {class:"num"}, fmtCr(l.market_price)), el("td", {}, l.unit), el("td", {class:"num"}, gap),
+      el("td", {class:"small"}, l.trend), el("td", {}, l.overpriced == null ? "–" : l.overpriced ? tag("looks overpriced","high") : tag("no","low")),
+      el("td", {class:"small"}, l.legal_risks), el("td", {}, l.as_of||l.snapshot), sourcesCell(l.sources));
+  });
+  return el("div", {class:"panel"}, el("p", {class:"small muted"}, "Gap = market price vs government registration value. Prices are as reported by the sources; many areas have gaps."),
+    table(["Area","Type","Cluster","Govt value","Market price","Unit","Gap","Trend","Overpriced?","Legal risks","As of","Sources"], rows));
+}
+function runsView(){
+  const rows = D.runs.slice().reverse().map(r => el("tr", {}, el("td", {}, r.id), el("td", {}, r.snapshot), el("td", {}, r.trigger),
+    el("td", {}, tag(r.status, r.status==="ok"?"low":r.status==="partial"?"medium":"high")),
+    el("td", {class:"small"}, Object.entries(r.stages||{}).map(([k,v]) => k+": "+v).join(" · "))));
+  return el("div", {class:"panel"}, table(["Run","Date","Trigger","Status","Stages"], rows));
+}
+
+const TABS = [["Overview",overview],["Ideas",ideasView],["Clusters",clustersView],["Projects",projectsView],["Companies",companiesView],["Infrastructure",infraView],["Land",landView],["Runs",runsView]];
+let tab = 0;
+try { tab = Math.min(TABS.length-1, Math.max(0, +localStorage.getItem("ap-tab") || 0)); } catch(e) {}
+function render(){
+  const tabs = document.getElementById("tabs");
+  tabs.replaceChildren(...TABS.map(([name],i) => el("button", {class: i===tab ? "on" : "", onclick: () => { tab = i; try { localStorage.setItem("ap-tab", i); } catch(e) {} render(); }}, name)));
+  document.getElementById("view").replaceChildren(TABS[tab][1]());
+}
+const last = D.runs[D.runs.length-1];
+document.getElementById("meta").textContent = "Updated " + D.generated + (last ? " · last run " + last.snapshot + " (" + last.status + ")" : " · no runs yet");
+buildFilters();
+render();
+</script>
+</body>
+</html>
