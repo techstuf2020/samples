@@ -90,7 +90,32 @@ impl Db {
         conn.busy_timeout(std::time::Duration::from_secs(30))?;
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         conn.execute_batch(SCHEMA)?;
-        Ok(Self { conn })
+        let db = Self { conn };
+        db.migrate()?;
+        Ok(db)
+    }
+
+    /// Schema upgrades for databases created by earlier versions.
+    fn migrate(&self) -> Result<()> {
+        let has_idea_id: bool = self.conn.query_row(
+            "SELECT count(*) FROM pragma_table_info('ideas') WHERE name = 'idea_id'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )? > 0;
+        if !has_idea_id {
+            self.conn.execute_batch("ALTER TABLE ideas ADD COLUMN idea_id TEXT;")?;
+            // Give ideas saved before the watchlist existed a stable id.
+            let rows: Vec<(i64, String)> = {
+                let mut st = self.conn.prepare("SELECT rowid, data FROM ideas")?;
+                st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?
+            };
+            for (rowid, data) in rows {
+                let v: Value = serde_json::from_str(&data).unwrap_or(json!({}));
+                self.conn.execute("UPDATE ideas SET idea_id = ?1 WHERE rowid = ?2", params![idea_key(&v), rowid])?;
+            }
+        }
+        self.conn.execute_batch("CREATE INDEX IF NOT EXISTS ideas_id ON ideas(idea_id);")?;
+        Ok(())
     }
 
     // ------------------------------------------------------------------ runs
@@ -270,11 +295,11 @@ impl Db {
 
     pub fn add_idea(&self, run: i64, snap: &str, v: &Value) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO ideas (run_id, snapshot, asset_class, bucket, name, risk_pct, confidence, data)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO ideas (run_id, snapshot, asset_class, bucket, name, risk_pct, confidence, data, idea_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 run, snap, s(v, "asset_class"), s(v, "bucket"), s(v, "name"),
-                v.get("risk_pct").and_then(Value::as_i64), s(v, "confidence"), v.to_string()
+                v.get("risk_pct").and_then(Value::as_i64), s(v, "confidence"), v.to_string(), idea_key(v)
             ],
         )?;
         Ok(())
@@ -335,11 +360,38 @@ impl Db {
     }
 
     /// Ideas from the most recent run that produced any.
-    pub fn latest_ideas(&self) -> Result<Vec<Value>> {
-        self.json_rows(
-            "SELECT json_set(data, '$.snapshot', snapshot) FROM ideas
-             WHERE run_id = (SELECT max(run_id) FROM ideas) ORDER BY bucket, risk_pct",
-        )
+    /// The running watchlist: the latest review of every idea ever raised, with when it was
+    /// first added, when it was last reviewed, and its risk/bucket history.
+    pub fn watchlist(&self) -> Result<Vec<Value>> {
+        let mut list = self.json_rows(
+            "SELECT json_set(t.data, '$.id', t.idea_id, '$.snapshot', t.snapshot, '$.run_id', t.run_id,
+                 '$.first_seen', (SELECT min(snapshot) FROM ideas x WHERE x.idea_id = t.idea_id))
+             FROM ideas t
+             WHERE t.rowid IN (SELECT max(rowid) FROM ideas GROUP BY idea_id)
+             ORDER BY t.bucket, t.risk_pct",
+        )?;
+        for item in &mut list {
+            let id = item["id"].as_str().unwrap_or("").to_string();
+            let mut st = self.conn.prepare(
+                "SELECT json_object('snapshot', snapshot, 'run_id', run_id, 'risk_pct', risk_pct,
+                     'bucket', bucket, 'confidence', confidence,
+                     'review', json_extract(data, '$.review'))
+                 FROM ideas WHERE idea_id = ?1 ORDER BY rowid",
+            )?;
+            let history: Vec<Value> = st
+                .query_map(params![id], |r| r.get::<_, String>(0))?
+                .filter_map(|r| r.ok().and_then(|s| serde_json::from_str(&s).ok()))
+                .collect();
+            item["history"] = Value::Array(history);
+        }
+        Ok(list)
+    }
+
+    /// Ideas reviewed in one run (for the weekly email's "watchlist changes").
+    pub fn ideas_for_run(&self, run: i64) -> Result<Vec<Value>> {
+        self.json_rows(&format!(
+            "SELECT json_set(data, '$.id', idea_id) FROM ideas WHERE run_id = {run} ORDER BY bucket, risk_pct"
+        ))
     }
 
     pub fn changes_for_run(&self, run: i64) -> Result<Vec<Value>> {
@@ -384,5 +436,63 @@ impl Db {
             )
             .optional()?
             .flatten())
+    }
+}
+
+/// Stable watchlist id for an idea: its own `id` if given, else the ticker for listed
+/// instruments (first word of `instrument`), else its name.
+pub fn idea_key(v: &Value) -> String {
+    let slug = |x: &str| {
+        let mut out = String::new();
+        for c in x.trim().to_lowercase().chars() {
+            if c.is_ascii_alphanumeric() {
+                out.push(c);
+            } else if !out.is_empty() && !out.ends_with('-') {
+                out.push('-');
+            }
+        }
+        out.trim_end_matches('-').chars().take(60).collect::<String>().trim_end_matches('-').to_string()
+    };
+    if let Some(id) = v.get("id").and_then(Value::as_str).map(slug).filter(|s| !s.is_empty()) {
+        return id;
+    }
+    let class = v.get("asset_class").and_then(Value::as_str).unwrap_or("");
+    let instrument = v.get("instrument").and_then(Value::as_str).unwrap_or("");
+    if matches!(class, "stock" | "invit_reit") {
+        if let Some(t) = instrument.split_whitespace().next().map(slug).filter(|s| !s.is_empty()) {
+            return t;
+        }
+    }
+    slug(v.get("name").and_then(Value::as_str).unwrap_or("idea"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idea_keys() {
+        assert_eq!(idea_key(&json!({"id": "JSW Steel"})), "jsw-steel");
+        assert_eq!(idea_key(&json!({"asset_class": "stock", "instrument": "BPCL (NSE+BSE)", "name": "x"})), "bpcl");
+        assert_eq!(idea_key(&json!({"asset_class": "real_estate", "instrument": "plots", "name": "Penukonda plots"})), "penukonda-plots");
+    }
+
+    #[test]
+    fn watchlist_keeps_old_ideas_and_tracks_history() {
+        let db = Db { conn: Connection::open_in_memory().unwrap() };
+        db.conn.execute_batch(SCHEMA).unwrap();
+        db.migrate().unwrap();
+        let idea = |id: &str, risk: i64, review: &str| json!({"id": id, "asset_class": "stock", "bucket": "steady",
+            "name": id, "instrument": id, "risk_pct": risk, "confidence": "medium", "review": review});
+        db.add_idea(1, "2026-12-06", &idea("bpcl", 40, "new")).unwrap();
+        db.add_idea(1, "2026-12-06", &idea("sify", 65, "new")).unwrap();
+        db.add_idea(2, "2026-12-13", &idea("bpcl", 30, "upgraded")).unwrap();
+        let w = db.watchlist().unwrap();
+        assert_eq!(w.len(), 2, "sify stays on the watchlist although run 2 did not mention it");
+        let bpcl = w.iter().find(|i| i["id"] == "bpcl").unwrap();
+        assert_eq!(bpcl["risk_pct"], 30);
+        assert_eq!(bpcl["first_seen"], "2026-12-06");
+        assert_eq!(bpcl["history"].as_array().unwrap().len(), 2);
+        assert_eq!(db.ideas_for_run(2).unwrap().len(), 1);
     }
 }

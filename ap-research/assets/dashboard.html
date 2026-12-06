@@ -237,20 +237,37 @@ function overview(){
 }
 function ideasView(){
   const list = fIdeas();
-  const col = (bucket, title) => {
-    const items = list.filter(i=>i.bucket===bucket);
-    return el("div", {class:"panel"}, el("h2", {}, title+" ("+items.length+")"),
-      items.length ? el("div", {class:"cards"}, items.map(i => el("div", {class:"card"},
-        el("h3", {}, i.name), el("div", {class:"small muted"}, i.instrument+" · "+(ASSET[i.asset_class]||i.asset_class)),
-        el("div", {}, tag("risk "+i.risk_pct+"%", riskLevel(i.risk_pct)), " ", tag("confidence "+i.confidence, i.confidence==="high"?"high-c":i.confidence)),
-        el("p", {}, i.thesis), el("p", {class:"small"}, el("b", {}, "Catalysts: "), i.catalysts), el("p", {class:"small"}, el("b", {}, "Risks: "), i.risks),
-        el("div", {class:"small"}, "Clusters: ", (i.cluster_ids||[]).map(clusterName).join(", ") || "–"),
-        el("table", {}, el("tr", {}, sourcesCell(i.sources)))))) : el("div", {class:"empty"}, "None for these filters."));
+  const active = list.filter(i => i.review !== "drop"), dropped = list.filter(i => i.review === "drop");
+  const REVIEW = {new:["new","Strong"], upgraded:["upgraded","low"], downgraded:["downgraded","medium"], drop:["dropped","high"], keep:["kept",""]};
+  const card = i => {
+    const rv = REVIEW[i.review] || null;
+    const hist = (i.history || []).map(h => h.risk_pct + "% (" + String(h.snapshot).slice(5) + ")").join(" → ");
+    return el("div", {class:"card"},
+      el("h3", {}, i.name), el("div", {class:"small muted"}, i.instrument + " · " + (ASSET[i.asset_class] || i.asset_class)),
+      el("div", {}, tag("risk " + i.risk_pct + "%", riskLevel(i.risk_pct)), " ",
+        tag("confidence " + i.confidence, i.confidence === "high" ? "high-c" : i.confidence), " ",
+        rv && i.review !== "keep" ? tag(rv[0], rv[1]) : null),
+      el("div", {class:"small muted"}, "Added " + (i.first_seen || "–") + " · last reviewed " + (i.snapshot || "–")),
+      i.change_note ? el("p", {class:"small"}, el("b", {}, i.review === "drop" ? "Why dropped: " : "Latest review: "), i.change_note) : null,
+      el("p", {}, i.thesis), el("p", {class:"small"}, el("b", {}, "Catalysts: "), i.catalysts), el("p", {class:"small"}, el("b", {}, "Risks: "), i.risks),
+      el("div", {class:"small"}, "Clusters: ", (i.cluster_ids || []).map(clusterName).join(", ") || "–"),
+      (i.history || []).length > 1 ? el("div", {class:"small muted"}, "Risk history: " + hist) : null,
+      el("table", {}, el("tr", {}, sourcesCell(i.sources))));
   };
-  const steady = list.filter(i=>i.bucket==="steady").length;
+  const col = (bucket, title) => {
+    const items = active.filter(i => i.bucket === bucket);
+    return el("div", {class:"panel"}, el("h2", {}, title + " (" + items.length + ")"),
+      items.length ? el("div", {class:"cards"}, items.map(card)) : el("div", {class:"empty"}, "None for these filters."));
+  };
+  const steady = active.filter(i => i.bucket === "steady").length;
+  const lastReview = active.map(i => i.snapshot).sort().pop() || "–";
   return el("div", {},
-    el("p", {class:"muted"}, "Split this week: "+steady+" steady / "+(list.length-steady)+" higher-risk (target about 80/20). Ideas are research, not advice."),
-    el("div", {class:"grid"}, col("steady","Steady (about 80%)"), col("higher_risk","Higher risk (about 20%)")));
+    el("p", {class:"muted"}, "Running watchlist: " + active.length + " active ideas (" + steady + " steady / " + (active.length - steady) +
+      " higher-risk, target about 80/20), " + dropped.length + " dropped. Every weekly run reviews each idea; latest review " + lastReview +
+      ". Research, not advice."),
+    el("div", {class:"grid"}, col("steady", "Steady (about 80%)"), col("higher_risk", "Higher risk (about 20%)")),
+    dropped.length ? el("details", {class:"panel", style:"margin-top:14px"}, el("summary", {}, "Dropped ideas (" + dropped.length + ")"),
+      el("div", {class:"cards", style:"margin-top:10px"}, dropped.map(card))) : null);
 }
 function clustersView(){
   return el("div", {class:"cards"}, fClusters().map(c => {

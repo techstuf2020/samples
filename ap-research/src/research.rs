@@ -171,6 +171,9 @@ fn ideas_schema() -> Value {
             )),
             "ideas": arr(obj(
                 json!({
+                    "id": str_t(),
+                    "review": one_of(&["new", "keep", "upgraded", "downgraded", "drop"]),
+                    "change_note": str_t(),
                     "asset_class": one_of(&["stock", "etf", "invit_reit", "real_estate", "metal",
                                             "commodity", "infrastructure"]),
                     "bucket": one_of(&["steady", "higher_risk"]),
@@ -179,8 +182,8 @@ fn ideas_schema() -> Value {
                     "risk_pct": { "type": "integer", "minimum": 0, "maximum": 100 },
                     "confidence": confidence(), "sources": sources()
                 }),
-                &["asset_class", "bucket", "name", "instrument", "cluster_ids", "thesis", "catalysts",
-                  "risks", "risk_pct", "confidence", "sources"],
+                &["id", "review", "change_note", "asset_class", "bucket", "name", "instrument", "cluster_ids",
+                  "thesis", "catalysts", "risks", "risk_pct", "confidence", "sources"],
             )),
             "notes": str_t()
         }),
@@ -252,22 +255,35 @@ Land prices recorded earlier (history):
     )
 }
 
-fn ideas_prompt(projects: &Value, companies: &Value, scores: &Value, land: &Value, infra: &Value) -> String {
+fn ideas_prompt(projects: &Value, companies: &Value, scores: &Value, land: &Value, infra: &Value, watchlist: &Value) -> String {
     format!(
-        "STAGE: companies and ideas.
+        "STAGE: companies and ideas (running watchlist).
 
 1. Map every project's investors to companies: parent group, listed or not, exchange and \
 ticker (verify the ticker), sector, AP commitment vs company size (materiality), recent \
 financial health. For unlisted companies, list the listed parents, partners or suppliers that \
 benefit, with the documented link. Return companies you add or whose details changed.
-2. Produce this week's idea set for a 5-10 year investor across asset classes: stocks, ETFs, \
-InvITs/REITs, real estate (land, plots, commercial only, never flats), metals and commodities \
-(exchange-traded such as MCX, and physical), and infrastructure. Keep about 80% of ideas in \
-the steady bucket (established companies, operating assets) and about 20% in higher_risk. \
-Each idea needs a risk % (0-100), confidence, catalysts, risks and sources. Base ideas only on \
-verified progress and the cluster scores; hype must not raise them. Say when AP demand is too \
-small to move a metal or commodity price.
+2. Maintain the running watchlist for a 5-10 year investor across asset classes: stocks, \
+ETFs, InvITs/REITs, real estate (land, plots, commercial only, never flats), metals and \
+commodities (exchange-traded such as MCX, and physical), and infrastructure.
+   - Review EVERY idea on the current watchlist below and return it with its existing id and a \
+review value: keep (thesis intact), upgraded (lower risk or higher confidence, say why), \
+downgraded (higher risk or lower confidence, say why), or drop (thesis broken, project \
+cancelled/stalled, better expressed by another idea, say why). Re-check its facts and sources.
+   - Add new ideas with review \"new\" and a stable id: the NSE symbol in lowercase for \
+listed instruments (e.g. \"jswsteel\", \"indigrid\"), otherwise a short hyphenated name \
+(e.g. \"penukonda-plots\"). Never reuse an id for a different idea.
+   - change_note: one sentence on what changed since the last review (for new ideas, why it \
+was added).
+   - Across the ideas you keep active, hold about 80% in the steady bucket (established \
+companies, operating assets) and about 20% in higher_risk.
+   - Each idea needs a risk % (0-100), confidence, catalysts, risks and sources. Base ideas only \
+on verified progress and the cluster scores; hype must not raise them. Say when AP demand is \
+too small to move a metal or commodity price.
 3. notes: caveats, and the line \"Research only, not investment advice.\"
+
+Current watchlist (latest review of each idea; dropped ones are listed for reference only):
+{watchlist}
 
 Projects (latest):
 {projects}
@@ -553,7 +569,13 @@ pub async fn ideas(cfg: &Config, db: &Db, run: i64, snap: &str) -> Result<String
         latest.into_values().collect()
     };
     let infra = compact(&db.latest_infra()?, &["id", "name", "type", "status", "expected_completion"]);
-    let mut out = claude(cfg, &ideas_prompt(&projects, &companies, &scores, &Value::Array(land), &infra), &ideas_schema()).await?;
+    let watchlist = compact(
+        &db.watchlist()?,
+        &["id", "name", "instrument", "asset_class", "bucket", "risk_pct", "confidence", "review",
+          "thesis", "cluster_ids", "snapshot"],
+    );
+    let prompt = ideas_prompt(&projects, &companies, &scores, &Value::Array(land), &infra, &watchlist);
+    let mut out = claude(cfg, &prompt, &ideas_schema()).await?;
     clean_links(&mut out);
 
     let mut nc = 0;
@@ -564,10 +586,13 @@ pub async fn ideas(cfg: &Config, db: &Db, run: i64, snap: &str) -> Result<String
         }
     }
     let ideas = items(&out, "ideas");
+    let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
     for i in &ideas {
         db.add_idea(run, snap, i)?;
+        *counts.entry(i["review"].as_str().unwrap_or("keep").to_string()).or_default() += 1;
     }
-    Ok(format!("{nc} companies, {} ideas", ideas.len()))
+    let reviews: Vec<String> = counts.iter().map(|(k, n)| format!("{n} {k}")).collect();
+    Ok(format!("{nc} companies, {} ideas reviewed ({})", ideas.len(), reviews.join(", ")))
 }
 
 #[cfg(test)]

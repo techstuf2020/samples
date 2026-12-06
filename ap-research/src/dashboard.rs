@@ -56,7 +56,7 @@ pub fn data(db: &Db) -> Result<Value> {
         "companies": db.latest_companies()?,
         "infrastructure": db.latest_infra()?,
         "land": db.land_history()?,
-        "ideas": db.latest_ideas()?,
+        "ideas": db.watchlist()?,
         "changes": db.recent_changes(20)?,
         "history": history,
     }))

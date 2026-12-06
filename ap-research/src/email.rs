@@ -93,33 +93,55 @@ pub fn summary_html(cfg: &Config, db: &Db, run: i64) -> Result<String> {
     }
     h.push_str("</ul>");
 
-    let ideas = db.latest_ideas()?;
-    for (bucket, title) in [("steady", "Steady ideas (about 80%)"), ("higher_risk", "Higher-risk ideas (about 20%)")] {
-        h.push_str(&format!("<h3>{title}</h3><ul>"));
-        let list: Vec<&Value> = ideas.iter().filter(|i| txt(i, "bucket") == bucket && txt(i, "asset_class") != "real_estate").collect();
-        if list.is_empty() {
-            h.push_str("<li>None this week.</li>");
-        }
-        for i in list {
+    // Watchlist changes in this run.
+    let reviewed = db.ideas_for_run(run)?;
+    h.push_str("<h3>Watchlist changes this week</h3><ul>");
+    let mut any = false;
+    for (review, label) in [("new", "Added"), ("upgraded", "Upgraded"), ("downgraded", "Downgraded"), ("drop", "Dropped")] {
+        for i in reviewed.iter().filter(|i| txt(i, "review") == review) {
+            any = true;
             h.push_str(&format!(
-                "<li><b>{}</b> ({}, {}): risk {}%, confidence {}. {}</li>",
-                esc(txt(i, "name")), esc(txt(i, "instrument")), esc(txt(i, "asset_class")),
-                i["risk_pct"], esc(txt(i, "confidence")), esc(txt(i, "thesis"))
+                "<li><b>{label}: {}</b> ({}), risk {}%, confidence {}. {}</li>",
+                esc(txt(i, "name")), esc(txt(i, "instrument")), i["risk_pct"],
+                esc(txt(i, "confidence")), esc(txt(i, "change_note"))
             ));
         }
+    }
+    if !any {
+        h.push_str("<li>No changes: every idea reviewed was kept as it was.</li>");
+    }
+    h.push_str("</ul>");
+
+    // The full active watchlist, split 80/20, then land.
+    let active: Vec<Value> = db.watchlist()?.into_iter().filter(|i| txt(i, "review") != "drop").collect();
+    let steady = active.iter().filter(|i| txt(i, "bucket") == "steady").count();
+    h.push_str(&format!(
+        "<p>Active watchlist: {} ideas, {steady} steady / {} higher-risk (target about 80/20).</p>",
+        active.len(), active.len() - steady
+    ));
+    let line = |i: &Value| {
+        format!(
+            "<li><b>{}</b> ({}): risk {}%, confidence {}. <i>Last reviewed {}.</i></li>",
+            esc(txt(i, "name")), esc(txt(i, "instrument")), i["risk_pct"],
+            esc(txt(i, "confidence")), esc(txt(i, "snapshot"))
+        )
+    };
+    for (bucket, title) in [("steady", "Steady (about 80%)"), ("higher_risk", "Higher risk (about 20%)")] {
+        h.push_str(&format!("<h3>{title}</h3><ul>"));
+        let list: Vec<&Value> =
+            active.iter().filter(|i| txt(i, "bucket") == bucket && txt(i, "asset_class") != "real_estate").collect();
+        if list.is_empty() {
+            h.push_str("<li>None.</li>");
+        }
+        list.into_iter().for_each(|i| h.push_str(&line(i)));
         h.push_str("</ul>");
     }
     h.push_str("<h3>Land and commercial areas to watch</h3><ul>");
-    let land: Vec<&Value> = ideas.iter().filter(|i| txt(i, "asset_class") == "real_estate").collect();
+    let land: Vec<&Value> = active.iter().filter(|i| txt(i, "asset_class") == "real_estate").collect();
     if land.is_empty() {
-        h.push_str("<li>None this week.</li>");
+        h.push_str("<li>None.</li>");
     }
-    for i in land {
-        h.push_str(&format!(
-            "<li><b>{}</b>: risk {}%, confidence {}. {}</li>",
-            esc(txt(i, "name")), i["risk_pct"], esc(txt(i, "confidence")), esc(txt(i, "thesis"))
-        ));
-    }
+    land.into_iter().for_each(|i| h.push_str(&line(i)));
     h.push_str("</ul><p><i>Research only, not investment advice. Verify every figure in the linked sources on the dashboard before acting.</i></p>");
     Ok(h)
 }
