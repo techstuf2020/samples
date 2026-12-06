@@ -59,6 +59,19 @@ svg .lbl{fill:var(--muted)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;margin-top:6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
 details summary{cursor:pointer}
+.tbar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:10px}
+.tbar > div{min-width:130px;flex:1}
+.tbar .q{flex:3;min-width:200px}
+.tbar label{font-size:11.5px;color:var(--muted);display:block;margin-bottom:2px}
+.tbar input[type=search],.tbar input[type=number]{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);font:inherit}
+.tbar button{padding:6px 12px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);font:inherit;cursor:pointer;white-space:nowrap}
+.tbar button:hover{border-color:var(--accent)}
+th.sort{cursor:pointer;user-select:none}
+th.sort:hover{color:var(--accent)}
+tr.idea{cursor:pointer}
+tr.idea:hover td{background:var(--cell)}
+tr.more td{background:var(--cell);white-space:normal}
+mark{background:var(--accent-soft);color:inherit;padding:0}
 </style>
 </head>
 <body>
@@ -269,6 +282,108 @@ function ideasView(){
     dropped.length ? el("details", {class:"panel", style:"margin-top:14px"}, el("summary", {}, "Dropped ideas (" + dropped.length + ")"),
       el("div", {class:"cards", style:"margin-top:10px"}, dropped.map(card))) : null);
 }
+// ---------- idea table: one searchable, sortable row per idea ----------
+const IT = {q:"", type:"", bucket:"", conf:"", status:"active", maxRisk:"", sort:"risk_pct", dir:1, open:new Set()};
+try { Object.assign(IT, JSON.parse(localStorage.getItem("ap-it") || "{}"), {open:new Set()}); } catch(e) {}
+const saveIT = () => { try { const {open, ...rest} = IT; localStorage.setItem("ap-it", JSON.stringify(rest)); } catch(e) {} };
+const REVIEW_LABEL = {new:"New", keep:"Kept", upgraded:"Upgraded", downgraded:"Downgraded", drop:"Dropped"};
+const IT_COLS = [
+  ["name","Idea"], ["instrument","Ticker / instrument"], ["asset_class","Type"], ["bucket","Bucket"],
+  ["risk_pct","Risk %"], ["confidence","Confidence"], ["review","Status"], ["first_seen","Added"],
+  ["snapshot","Last reviewed"], ["clusters","Clusters"], ["sources","Sources"]];
+const CONF_ORDER = {low:0, medium:1, high:2};
+function itValue(i, key){
+  if (key === "clusters") return (i.cluster_ids || []).map(clusterName).join(", ");
+  if (key === "confidence") return CONF_ORDER[i.confidence] ?? -1;
+  if (key === "asset_class") return ASSET[i.asset_class] || i.asset_class || "";
+  if (key === "review") return REVIEW_LABEL[i.review] || (i.first_seen && i.first_seen === i.snapshot ? "New" : "Kept");
+  if (key === "bucket") return i.bucket === "steady" ? "Steady" : "Higher risk";
+  return i[key] ?? "";
+}
+function itRows(){
+  const q = IT.q.trim().toLowerCase();
+  const rows = fIdeas().filter(i =>
+    (IT.status === "all" || (IT.status === "dropped") === (i.review === "drop")) &&
+    (!IT.type || i.asset_class === IT.type) && (!IT.bucket || i.bucket === IT.bucket) &&
+    (!IT.conf || i.confidence === IT.conf) &&
+    (IT.maxRisk === "" || (i.risk_pct ?? 101) <= +IT.maxRisk) &&
+    (!q || [i.name, i.instrument, i.thesis, i.catalysts, i.risks, i.change_note, itValue(i,"clusters"), ASSET[i.asset_class]]
+            .join(" ").toLowerCase().includes(q)));
+  rows.sort((a,b) => { const x = itValue(a, IT.sort), y = itValue(b, IT.sort);
+    return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * IT.dir; });
+  return rows;
+}
+function highlight(text){
+  const t = String(text ?? ""), q = IT.q.trim();
+  if (!q) return t;
+  const at = t.toLowerCase().indexOf(q.toLowerCase());
+  if (at < 0) return t;
+  return el("span", {}, t.slice(0, at), el("mark", {}, t.slice(at, at + q.length)), t.slice(at + q.length));
+}
+function itTable(box){
+  const rows = itRows();
+  const head = el("tr", {}, IT_COLS.map(([key,label]) => {
+    const sortable = key !== "sources";
+    const arrow = IT.sort === key ? (IT.dir > 0 ? " ▲" : " ▼") : "";
+    return el("th", sortable ? {class:"sort", onclick: () => { IT.dir = IT.sort === key ? -IT.dir : 1; IT.sort = key; saveIT(); itTable(box); }} : {}, label + arrow);
+  }));
+  const body = [];
+  for (const i of rows) {
+    const key = i.id || i.name;
+    body.push(el("tr", {class:"idea", onclick: () => { IT.open.has(key) ? IT.open.delete(key) : IT.open.add(key); itTable(box); }},
+      el("td", {}, el("b", {}, highlight(i.name))), el("td", {}, highlight(i.instrument)), el("td", {}, itValue(i,"asset_class")),
+      el("td", {}, itValue(i,"bucket")), el("td", {class:"num"}, tag((i.risk_pct ?? "–") + "%", riskLevel(i.risk_pct))),
+      el("td", {}, tag(i.confidence, i.confidence === "high" ? "high-c" : i.confidence)),
+      el("td", {}, itValue(i,"review")), el("td", {style:"white-space:nowrap"}, i.first_seen || "–"), el("td", {style:"white-space:nowrap"}, i.snapshot || "–"),
+      el("td", {class:"small"}, highlight(itValue(i,"clusters"))), sourcesCell(i.sources)));
+    if (IT.open.has(key)) body.push(el("tr", {class:"more"}, el("td", {colspan: IT_COLS.length},
+      el("p", {}, el("b", {}, "Thesis: "), highlight(i.thesis)), el("p", {class:"small"}, el("b", {}, "Catalysts: "), highlight(i.catalysts)),
+      el("p", {class:"small"}, el("b", {}, "Risks: "), highlight(i.risks)),
+      i.change_note ? el("p", {class:"small"}, el("b", {}, "Latest review: "), highlight(i.change_note)) : null,
+      (i.history || []).length > 1 ? el("p", {class:"small muted"}, "Risk history: " + i.history.map(h => h.risk_pct + "% (" + h.snapshot + ")").join(" → ")) : null)));
+  }
+  const steady = rows.filter(i => i.bucket === "steady").length;
+  box.replaceChildren(
+    el("p", {class:"small muted"}, rows.length + " ideas shown (" + steady + " steady / " + (rows.length - steady) + " higher-risk). Click a column to sort, a row for details."),
+    rows.length ? el("div", {class:"tablewrap"}, el("table", {}, el("thead", {}, head), el("tbody", {}, body))) : el("div", {class:"empty"}, "No ideas match. Clear the search or filters."));
+  return rows;
+}
+function csvDownload(rows){
+  const cols = ["name","instrument","asset_class","bucket","risk_pct","confidence","review","first_seen","snapshot","clusters","thesis","catalysts","risks","sources"];
+  const cell = v => { let t = String(v ?? ""); if (/^[=+\-@]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
+  const lines = [cols.join(",")].concat(rows.map(i => cols.map(c =>
+    cell(c === "clusters" ? itValue(i, "clusters") : c === "sources" ? (i.sources || []).map(s => s.url).join(" ") : i[c])).join(",")));
+  const a = el("a", {href: URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], {type:"text/csv"})), download:"ap-ideas-" + D.generated.slice(0,10) + ".csv"});
+  document.body.append(a); a.click(); a.remove();
+}
+function ideaTableView(){
+  const box = el("div");
+  const sel = (key, label, opts) => {
+    const s = el("select", {}, opts.map(([v,t]) => el("option", {value:v}, t)));
+    s.value = IT[key];
+    s.onchange = () => { IT[key] = s.value; saveIT(); itTable(box); };
+    return el("div", {}, el("label", {}, label), s);
+  };
+  const q = el("input", {type:"search", placeholder:"Search name, ticker, thesis, risks, cluster…", value:IT.q});
+  q.oninput = () => { IT.q = q.value; saveIT(); itTable(box); };
+  const risk = el("input", {type:"number", min:"0", max:"100", step:"5", placeholder:"any", value:IT.maxRisk});
+  risk.oninput = () => { IT.maxRisk = risk.value; saveIT(); itTable(box); };
+  const types = uniq(D.ideas.map(i => i.asset_class)).map(t => [t, ASSET[t] || t]);
+  const bar = el("div", {class:"tbar"},
+    el("div", {class:"q"}, el("label", {}, "Search"), q),
+    sel("status", "Status", [["active","Active"],["dropped","Dropped"],["all","All"]]),
+    sel("type", "Type", [["","All types"]].concat(types)),
+    sel("bucket", "Bucket", [["","Both"],["steady","Steady (80%)"],["higher_risk","Higher risk (20%)"]]),
+    sel("conf", "Confidence", [["","Any"],["high","High"],["medium","Medium"],["low","Low"]]),
+    el("div", {}, el("label", {}, "Max risk %"), risk),
+    el("div", {style:"flex:0"}, el("label", {}, " "), el("button", {onclick: () => {
+      Object.assign(IT, {q:"", type:"", bucket:"", conf:"", status:"active", maxRisk:""}); saveIT(); render(); }}, "Clear")),
+    el("div", {style:"flex:0"}, el("label", {}, " "), el("button", {onclick: () => csvDownload(itRows())}, "Download CSV")));
+  itTable(box);
+  return el("div", {class:"panel"}, bar, box,
+    el("p", {class:"small muted"}, "The filters at the top of the page (cluster, risk level) also apply. Research only, not investment advice."));
+}
+
 function clustersView(){
   return el("div", {class:"cards"}, fClusters().map(c => {
     const s = scoreOf(c.id);
@@ -328,7 +443,7 @@ function runsView(){
   return el("div", {class:"panel"}, table(["Run","Date","Trigger","Status","Stages"], rows));
 }
 
-const TABS = [["Overview",overview],["Ideas",ideasView],["Clusters",clustersView],["Projects",projectsView],["Companies",companiesView],["Infrastructure",infraView],["Land",landView],["Runs",runsView]];
+const TABS = [["Overview",overview],["Ideas",ideasView],["Idea table",ideaTableView],["Clusters",clustersView],["Projects",projectsView],["Companies",companiesView],["Infrastructure",infraView],["Land",landView],["Runs",runsView]];
 let tab = 0;
 try { tab = Math.min(TABS.length-1, Math.max(0, +localStorage.getItem("ap-tab") || 0)); } catch(e) {}
 function render(){
